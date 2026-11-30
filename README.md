@@ -1,13 +1,10 @@
-# Argus Panoptes — Supabase-backed backend branch
+# Argus Panoptes
 
-> **Branch:** `with_supabase_backend`
+> **Branch:** `admin-added`
 > **Platform:** Android-first Expo + React Native app, FastAPI backend, PostgreSQL/PostGIS, Supabase Auth + Storage.
 > **Current scope:** Hyderabad only (155 GHMC wards from `ghmc_wards.kml`).
 
-This branch connects the Expo client to the FastAPI backend. It replaces the
-prototype's in-memory data with real APIs, adds Supabase email/password auth and
-Storage uploads, and includes a Hyderabad demo dataset. The admin/official UI is
-deliberately deferred; the APIs are implemented.
+This branch builds on `with_supabase_backend` by adding the **Admin Operations Dashboard** in the Expo app, expanded admin backend endpoints (stats, user directory/dossiers, suspension, SLA escalation triage, audit log filtering), an idempotent admin seed script (`backend/scripts/seed_admin.py`), and Supabase JWT claim normalization so new email/password signups resolve profiles cleanly.
 
 ---
 
@@ -15,7 +12,7 @@ deliberately deferred; the APIs are implemented.
 
 | Area | Status |
 |---|---|
-| Email/password signup + login (Supabase) | Wired; device test pending |
+| Email/password signup + login (Supabase) | Wired |
 | Profile, avatar upload, preferences, account deletion | Wired |
 | Create report with GPS + compressed evidence upload | Wired |
 | Feed, filters/sorts, detail, votes, witness confirmations, threaded comments | Wired |
@@ -24,14 +21,12 @@ deliberately deferred; the APIs are implemented.
 | Export (JSON/CSV/GeoJSON) | Wired |
 | Area map (42% view), ward search/filters, real issues below | Wired |
 | Manual ward override + nearest-ward lookup | Wired |
-| Admin/moderation UI | Not built (APIs only) |
+| Admin Operations Dashboard (Overview, Worklist, Notices, Directory, Dossiers) | Wired |
 | OTP login | Deferred; current build uses email/password |
 | Password reset / email verification | Deferred (needs SMTP) |
 | Hyderabad asset dataset / inspections | Deferred (no verified data) |
 
-Backend: **112 tests**, Ruff clean, Alembic `b4f6a2c81d37`. Frontend: `expo-doctor`
-20/20 and production bundles succeed. It has **not** been run on a physical
-device in this environment; that is the next validation step.
+Backend: **118 tests** in `backend/tests/`, Ruff lint/format clean, Alembic `b4f6a2c81d37`. Physical-device Expo Go validation is the next validation step for the full suite.
 
 ---
 
@@ -60,12 +55,14 @@ backend/                 FastAPI app, models, migrations, tests, scripts
   app/api/v1/            Routers (auth/users, issues, media, wards, civic, admin, tiles)
   app/services/          Area resolution, issues, storage, geocoding, tiles, rate limit
   alembic/versions/      Migrations (head b4f6a2c81d37)
-  scripts/               Seed/import/perf/RLS/retention/auth-config scripts
-  tests/                 pytest suite (112 tests)
+  scripts/               Seed/import/perf/RLS/retention/auth/admin scripts
+  tests/                 pytest suite (118 tests)
 frontend/                Expo + React Native app
+  scripts/               Postinstall asset helper (`patch-expo-asset.js`)
   src/lib/               Supabase client, API client, media, adapters, tile config
   src/context/           AuthContext, IssuesContext
   src/screens/           Home, Categories, CreateIssue, IssueDetail, GeoMap, Profile, Settings
+  src/screens/admin/     AdminDashboard, Overview, Worklist, Notices, Directory, Dossiers, Settings
   src/components/        UI components
 docs/engineering/        Catalogs, ADRs, deployment runbook, release checklist, data quality
 ghmc_wards.kml           Sole ward dataset (155 GHMC wards)
@@ -73,9 +70,9 @@ docker-compose.yml       Local PostGIS for pytest only (host port 5433)
 .github/workflows/ci.yml Backend CI + gitleaks
 ```
 
-> Local-only files are intentionally not committed: `.env`, `.claude/`,
-> `.mcp.json`, `CLAUDE.md`, `HANDOVER.md`, `SESSION_*.md`, and the superseded
-> `wards_hyderabad.geojson`.
+> Local-only files are intentionally not committed: `.env`, `uv.lock`, `.claude/`,
+> `.gemini/`, `.antigravity/`, `.mcp.json`, `CLAUDE.md`, `HANDOVER.md`, `SESSION_*.md`,
+> `plan.md`, `how to run.md`, and the superseded `wards_hyderabad.geojson`.
 
 ---
 
@@ -202,7 +199,7 @@ Full deployment details: **`docs/engineering/deployment-runbook.md`**.
 
 ---
 
-## 5. Demo data
+## 5. Demo data & admin seeding
 
 `backend/scripts/seed_demo_data.py` is idempotent and inserts 9 Hyderabad-only
 reports across Banjara Hills, Madhapur, Kukatpally, Gachibowli, Tolichowki,
@@ -211,6 +208,26 @@ confirmations, and timelines. Re-running it reports `0 new reports`.
 
 Reference data (8 categories, 32 checkpoints, 5 notices, 6 service standards) and
 the 155 GHMC wards are separate idempotent seeds.
+
+### Admin account & Operations Dashboard
+
+Seed an administrator profile (idempotent; promotes/creates the admin user in Supabase Auth and `profiles`):
+
+```bash
+cd backend
+./.venv/Scripts/python.exe -m scripts.seed_admin
+```
+
+Defaults can be overridden via `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_HANDLE`, and `ADMIN_NAME` in the environment.
+
+To access the **Admin Operations Dashboard** in the app:
+
+1. Open **Sign In** and tap the footer (`Argus Panoptes · v1.0 (Hyderabad GHMC)`) 5 times to open the **Operations Gateway** (or sign in normally with an `admin` account).
+2. Accounts with `role = 'admin'` route directly to `AdminDashboardScreen` with four tabs:
+   - **Overview** (`GET /api/v1/admin/stats`, `GET /api/v1/admin/audit-log`): Ward-scoped operational metrics, priority attention queue, and audit trail.
+   - **Worklist** (`GET/PATCH /api/v1/admin/reports`, `PATCH /api/v1/admin/comments/{id}`, `GET/PATCH /api/v1/admin/sla-escalations`, `POST /api/v1/issues/{id}/status`, `POST /api/v1/issues/{id}/resolution-image`): Moderate reports/comments, advance issue lifecycle status, upload resolution evidence, and triage SLA escalations.
+   - **Notices** (`POST/PATCH/DELETE /api/v1/admin/notices`): Broadcast, update, and remove municipal notices with live preview.
+   - **Directory** (`GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}`, `PATCH /api/v1/admin/users/{id}/role`, `PATCH /api/v1/admin/users/{id}/suspend`): Search accounts, inspect user dossiers, manage roles (`citizen` / `official` / `admin`), and suspend/restore accounts.
 
 ---
 
@@ -268,7 +285,7 @@ they are never exposed in public payloads.
 docker compose up -d db
 
 cd backend
-./.venv/Scripts/python.exe -m pytest -q          # 112 passed
+./.venv/Scripts/python.exe -m pytest -q          # 118 tests
 ./.venv/Scripts/ruff.exe check .
 ./.venv/Scripts/ruff.exe format --check .
 ./.venv/Scripts/alembic.exe check
@@ -312,7 +329,6 @@ key must never be in the app.
 ## 11. Known limitations
 
 - Physical-device Expo Go validation not completed in this environment.
-- No admin/official UI; moderation/status APIs exist.
 - Password reset and email verification need SMTP.
 - OTP login is deferred.
 - No verified Hyderabad asset dataset; assets/inspections are deferred.
@@ -362,7 +378,7 @@ and `.mcp.json` are local-only and intentionally not committed.
 
 ## 14. Contributing
 
-1. Branch from `with_supabase_backend`.
+1. Branch from `admin-added` (or `with_supabase_backend`).
 2. Do not commit `.env`, keys, service-role credentials, or generated caches.
 3. Run backend tests/lint and `npx expo-doctor` before pushing.
 4. Update `TRACKER.md` and the relevant catalog when behavior changes.
