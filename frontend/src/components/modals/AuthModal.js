@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -30,8 +34,10 @@ export const AuthModal = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [isAdminGateway, setIsAdminGateway] = useState(false);
+  const [tapCount, setTapCount] = useState(0);
 
-  const isRegister = authMode === 'register';
+  const isRegister = !isAdminGateway && authMode === 'register';
 
   const reset = () => {
     setEmail('');
@@ -39,14 +45,31 @@ export const AuthModal = () => {
     setConfirmPassword('');
     setError('');
     setBusy(false);
+    setIsAdminGateway(false);
+    setTapCount(0);
+  };
+
+  const handleVersionTap = () => {
+    if (isAdminGateway) return;
+    const next = tapCount + 1;
+    if (next >= 5) {
+      setIsAdminGateway(true);
+      setTapCount(0);
+      setAuthMode('login');
+      setError('');
+    } else {
+      setTapCount(next);
+    }
   };
 
   const handleClose = () => {
+    Keyboard.dismiss();
     reset();
     closeAuthModal();
   };
 
   const handleSubmit = async () => {
+    Keyboard.dismiss();
     if (!EMAIL.test(email.trim())) {
       setError('Enter a valid email address.');
       return;
@@ -79,42 +102,55 @@ export const AuthModal = () => {
 
   return (
     <Modal visible={isAuthModalOpen} animationType="slide" transparent onRequestClose={handleClose}>
-      <View style={styles.modalOverlay}>
-        <View style={styles.authModalCard}>
+      <Pressable style={styles.modalOverlay} onPress={Keyboard.dismiss}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ width: '100%', alignItems: 'center' }}
+        >
+          <Pressable style={[styles.authModalCard, isAdminGateway && styles.adminCard]} onPress={Keyboard.dismiss}>
           <View style={styles.modalHeaderRow}>
-            <Text style={styles.modalHeading}>
-              {isRegister ? 'Create Account' : 'Citizen Sign In'}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              {isAdminGateway && (
+                <Ionicons name="shield-checkmark" size={20} color="#1E2328" style={{ marginRight: 6 }} />
+              )}
+              <Text style={styles.modalHeading}>
+                {isAdminGateway ? 'Operations Gateway' : isRegister ? 'Create Account' : 'Citizen Sign In'}
+              </Text>
+            </View>
             <TouchableOpacity onPress={handleClose}>
               <Ionicons name="close" size={22} color={COLORS.charcoal} />
             </TouchableOpacity>
           </View>
 
-          <View style={styles.tabBar}>
-            <TouchableOpacity
-              style={[styles.tabButton, !isRegister && styles.tabButtonActive]}
-              onPress={() => {
-                setAuthMode('login');
-                setError('');
-              }}
-            >
-              <Text style={[styles.tabText, !isRegister && styles.tabTextActive]}>Sign In</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.tabButton, isRegister && styles.tabButtonActive]}
-              onPress={() => {
-                setAuthMode('register');
-                setError('');
-              }}
-            >
-              <Text style={[styles.tabText, isRegister && styles.tabTextActive]}>
-                Create Account
-              </Text>
-            </TouchableOpacity>
-          </View>
+          {!isAdminGateway && (
+            <View style={styles.tabBar}>
+              <TouchableOpacity
+                style={[styles.tabButton, !isRegister && styles.tabButtonActive]}
+                onPress={() => {
+                  setAuthMode('login');
+                  setError('');
+                }}
+              >
+                <Text style={[styles.tabText, !isRegister && styles.tabTextActive]}>Sign In</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.tabButton, isRegister && styles.tabButtonActive]}
+                onPress={() => {
+                  setAuthMode('register');
+                  setError('');
+                }}
+              >
+                <Text style={[styles.tabText, isRegister && styles.tabTextActive]}>
+                  Create Account
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <Text style={styles.modalSub}>
-            {isRegister
+            {isAdminGateway
+              ? 'Authorized superintendent and municipal administration credentials required.'
+              : isRegister
               ? 'Use your email and a password. New accounts are created immediately.'
               : 'Sign in with the email and password you registered.'}
           </Text>
@@ -128,7 +164,7 @@ export const AuthModal = () => {
 
           <TextInput
             style={styles.authInput}
-            placeholder="you@example.com"
+            placeholder={isAdminGateway ? 'admin@argus.gov.in' : 'you@example.com'}
             placeholderTextColor={COLORS.muted}
             value={email}
             onChangeText={(value) => {
@@ -138,6 +174,7 @@ export const AuthModal = () => {
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="next"
           />
           <TextInput
             style={styles.authInput}
@@ -150,6 +187,10 @@ export const AuthModal = () => {
             }}
             secureTextEntry
             autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            returnKeyType={isRegister ? 'next' : 'done'}
+            onSubmitEditing={isRegister ? undefined : handleSubmit}
           />
           {isRegister && (
             <TextInput
@@ -163,11 +204,19 @@ export const AuthModal = () => {
               }}
               secureTextEntry
               autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
             />
           )}
 
           <TouchableOpacity
-            style={[styles.authSubmitBtn, busy && styles.btnDisabled]}
+            style={[
+              styles.authSubmitBtn,
+              isAdminGateway && styles.adminSubmitBtn,
+              busy && styles.btnDisabled,
+            ]}
             onPress={handleSubmit}
             disabled={busy || !isSupabaseConfigured}
             activeOpacity={0.85}
@@ -176,14 +225,31 @@ export const AuthModal = () => {
               <ActivityIndicator color={COLORS.white} />
             ) : (
               <Text style={styles.authSubmitBtnText}>
-                {isRegister ? 'Create Account' : 'Sign In'}
+                {isAdminGateway ? 'Authenticate Session' : isRegister ? 'Create Account' : 'Sign In'}
               </Text>
             )}
           </TouchableOpacity>
 
+          {isAdminGateway ? (
+            <TouchableOpacity
+              style={styles.returnBtn}
+              onPress={() => {
+                setIsAdminGateway(false);
+                setError('');
+              }}
+            >
+              <Text style={styles.returnBtnText}>Return to Citizen Sign In</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.versionFooter} onPress={handleVersionTap} activeOpacity={1}>
+              <Text style={styles.versionText}>Argus Panoptes · v1.0 (Hyderabad GHMC)</Text>
+            </TouchableOpacity>
+          )}
+
           {!!error && <Text style={styles.errorText}>{error}</Text>}
-        </View>
-      </View>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Pressable>
     </Modal>
   );
 };
@@ -269,6 +335,33 @@ const styles = StyleSheet.create({
   },
   btnDisabled: {
     opacity: 0.6,
+  },
+  adminCard: {
+    borderWidth: 1.5,
+    borderColor: '#1E2328',
+  },
+  adminSubmitBtn: {
+    backgroundColor: '#1E2328',
+  },
+  returnBtn: {
+    marginTop: 12,
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  returnBtnText: {
+    fontSize: 12,
+    color: COLORS.subtext,
+    textDecorationLine: 'underline',
+  },
+  versionFooter: {
+    marginTop: 14,
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  versionText: {
+    fontSize: 10,
+    color: '#94A3B8',
+    letterSpacing: 0.3,
   },
   authSubmitBtnText: {
     color: COLORS.white,

@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
@@ -79,9 +80,91 @@ class AdminUserOut(APIModel):
     role: str
 
 
+class AdminUserListItem(APIModel):
+    id: UUID
+    handle: str
+    display_name: str
+    email: str | None = None
+    phone: str | None = None
+    role: str
+    score_percentage: Decimal
+    digilocker_verified: bool
+    created_at: datetime
+    deleted_at: datetime | None = None
+
+
+class AdminUserListPage(APIModel):
+    items: list[AdminUserListItem]
+    total: int
+    page: int
+    limit: int
+
+
+class AdminUserDossier(AdminUserListItem):
+    address: str | None = None
+    area: str | None = None
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
+    reports_count: int = 0
+    comments_count: int = 0
+
+
+class UserSuspendIn(APIModel):
+    suspended: bool
+
+
+class SlaEscalationOut(APIModel):
+    id: UUID
+    user_id: UUID
+    user_handle: str | None = None
+    issue_id: UUID | None = None
+    issue_public_ref: str | None = None
+    issue_title: str | None = None
+    area_id: UUID | None = None
+    area_name: str | None = None
+    service_standard_id: str
+    service_standard_title: str | None = None
+    note: str | None = None
+    status: str
+    created_at: datetime
+
+
+class SlaEscalationPage(APIModel):
+    items: list[SlaEscalationOut]
+    total: int
+    page: int
+    limit: int
+
+
+class SlaEscalationUpdateIn(APIModel):
+    status: Literal["queued", "acknowledged", "closed"]
+
+
+class WardDensityItem(APIModel):
+    ward_id: UUID
+    ward_name: str
+    zone: str | None = None
+    circle: str | None = None
+    open_issue_count: int
+
+
+class AdminStatsOut(APIModel):
+    total_reports: int
+    total_open: int
+    urgent_count: int
+    unassigned_count: int
+    breakdown_by_status: dict[str, int]
+    top_wards: list[WardDensityItem]
+    total_users: int
+    total_escalations: int
+    queued_escalations: int = 0
+
+
 class AuditLogOut(APIModel):
     id: int
     actor_id: UUID | None
+    actor_handle: str | None = None
     action: str
     entity_type: str
     entity_id: str

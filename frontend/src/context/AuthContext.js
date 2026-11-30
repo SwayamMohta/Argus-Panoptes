@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 
 import { api } from '../lib/api';
@@ -34,14 +34,23 @@ export const AuthProvider = ({ children }) => {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState('login');
 
-  const loadProfile = useCallback(async () => {
-    // Sequential: the first request lazily creates the profile and preferences.
-    const profile = await api.me();
-    const prefs = await api.preferences();
-    const adapted = adaptProfile(profile);
-    setUser(adapted);
-    setPreferences(prefs);
-    return adapted;
+  const inFlightProfileRef = useRef(null);
+
+  const loadProfile = useCallback(async (token) => {
+    if (inFlightProfileRef.current) return inFlightProfileRef.current;
+    const promise = (async () => {
+      // Sequential: the first request lazily creates the profile and preferences.
+      const profile = await api.me(token);
+      const prefs = await api.preferences(token);
+      const adapted = adaptProfile(profile);
+      setUser(adapted);
+      setPreferences(prefs);
+      return adapted;
+    })().finally(() => {
+      inFlightProfileRef.current = null;
+    });
+    inFlightProfileRef.current = promise;
+    return promise;
   }, []);
 
   useEffect(() => {
@@ -55,7 +64,7 @@ export const AuthProvider = ({ children }) => {
       setSession(data.session);
       if (data.session) {
         try {
-          await loadProfile();
+          await loadProfile(data.session.access_token);
         } catch {
           if (active) setUser(null);
         }
@@ -64,13 +73,14 @@ export const AuthProvider = ({ children }) => {
     });
 
     const { data: subscription } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'INITIAL_SESSION') return;
       setSession(nextSession);
       if (event === 'SIGNED_OUT' || !nextSession) {
         setUser(null);
         setPreferences(null);
         return;
       }
-      loadProfile().catch(() => {});
+      loadProfile(nextSession.access_token).catch(() => {});
     });
 
     return () => {
@@ -87,8 +97,16 @@ export const AuthProvider = ({ children }) => {
         password,
       });
       if (error) throw error;
-      setSession(data.session);
-      if (data.session) await loadProfile();
+      if (data.session) {
+        try {
+          await loadProfile(data.session.access_token);
+          setSession(data.session);
+        } catch (profileError) {
+          await supabase.auth.signOut().catch(() => {});
+          setSession(null);
+          throw profileError;
+        }
+      }
       return data;
     },
     [loadProfile]
@@ -107,8 +125,14 @@ export const AuthProvider = ({ children }) => {
         throw new Error('An account with this email already exists. Sign in instead.');
       }
       if (data.session) {
-        setSession(data.session);
-        await loadProfile();
+        try {
+          await loadProfile(data.session.access_token);
+          setSession(data.session);
+        } catch (profileError) {
+          await supabase.auth.signOut().catch(() => {});
+          setSession(null);
+          throw profileError;
+        }
         return data;
       }
       throw new Error(
@@ -229,6 +253,7 @@ export const AuthProvider = ({ children }) => {
     () => ({
       session,
       user,
+      isAdmin: user?.role === 'admin',
       preferences,
       initializing,
       isLoggedIn: Boolean(session),

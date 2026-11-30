@@ -67,6 +67,20 @@ def test_valid_token_lazily_creates_profile(client, make_token):
     assert body["scorePercentage"] == 100.0
 
 
+def test_blank_phone_and_email_claims_normalize_to_null(client, make_token):
+    first = client.get(ME, headers=auth(make_token(email="first@example.com", phone="")))
+    second = client.get(ME, headers=auth(make_token(email="second@example.com", phone="")))
+    third = client.get(ME, headers=auth(make_token(email="", phone="+919999999991")))
+    fourth = client.get(ME, headers=auth(make_token(email="", phone="+919999999992")))
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["phone"] is None
+    assert second.json()["phone"] is None
+    assert third.status_code == fourth.status_code == 200
+    assert third.json()["email"] is None
+    assert fourth.json()["email"] is None
+
+
 def test_profile_is_reused_instead_of_recreated(client, make_token):
     sub = uuid.uuid4()
     token = make_token(sub=sub)

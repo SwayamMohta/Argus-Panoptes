@@ -15,42 +15,59 @@ const webStorage = {
 };
 
 // SecureStore values are limited on Android, so long Supabase sessions are chunked.
+// Operations per key are serialized to prevent concurrent read/write races.
+const storageQueues = new Map();
+function enqueueStorage(key, task) {
+  const prev = storageQueues.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  storageQueues.set(key, next);
+  return next.finally(() => {
+    if (storageQueues.get(key) === next) storageQueues.delete(key);
+  });
+}
+
 const secureStorage = {
-  async getItem(key) {
-    const chunks = Number((await SecureStore.getItemAsync(`${key}__chunks`)) || 0);
-    if (!chunks) return SecureStore.getItemAsync(key);
-    let value = '';
-    for (let index = 0; index < chunks; index += 1) {
-      value += (await SecureStore.getItemAsync(`${key}__${index}`)) || '';
-    }
-    return value;
+  getItem(key) {
+    return enqueueStorage(key, async () => {
+      const chunks = Number((await SecureStore.getItemAsync(`${key}__chunks`)) || 0);
+      if (!chunks) return SecureStore.getItemAsync(key);
+      let value = '';
+      for (let index = 0; index < chunks; index += 1) {
+        value += (await SecureStore.getItemAsync(`${key}__${index}`)) || '';
+      }
+      return value;
+    });
   },
-  async setItem(key, value) {
-    const previous = Number((await SecureStore.getItemAsync(`${key}__chunks`)) || 0);
-    for (let index = 0; index < previous; index += 1) {
-      await SecureStore.deleteItemAsync(`${key}__${index}`);
-    }
-    if (value.length <= CHUNK_SIZE) {
+  setItem(key, value) {
+    return enqueueStorage(key, async () => {
+      const previous = Number((await SecureStore.getItemAsync(`${key}__chunks`)) || 0);
+      for (let index = 0; index < previous; index += 1) {
+        await SecureStore.deleteItemAsync(`${key}__${index}`);
+      }
+      if (value.length <= CHUNK_SIZE) {
+        await SecureStore.deleteItemAsync(`${key}__chunks`);
+        await SecureStore.setItemAsync(key, value);
+        return;
+      }
+      const chunks = Math.ceil(value.length / CHUNK_SIZE);
+      for (let index = 0; index < chunks; index += 1) {
+        await SecureStore.setItemAsync(
+          `${key}__${index}`,
+          value.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE)
+        );
+      }
+      await SecureStore.setItemAsync(`${key}__chunks`, String(chunks));
+    });
+  },
+  removeItem(key) {
+    return enqueueStorage(key, async () => {
+      const chunks = Number((await SecureStore.getItemAsync(`${key}__chunks`)) || 0);
+      for (let index = 0; index < chunks; index += 1) {
+        await SecureStore.deleteItemAsync(`${key}__${index}`);
+      }
       await SecureStore.deleteItemAsync(`${key}__chunks`);
-      await SecureStore.setItemAsync(key, value);
-      return;
-    }
-    const chunks = Math.ceil(value.length / CHUNK_SIZE);
-    for (let index = 0; index < chunks; index += 1) {
-      await SecureStore.setItemAsync(
-        `${key}__${index}`,
-        value.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE)
-      );
-    }
-    await SecureStore.setItemAsync(`${key}__chunks`, String(chunks));
-  },
-  async removeItem(key) {
-    const chunks = Number((await SecureStore.getItemAsync(`${key}__chunks`)) || 0);
-    for (let index = 0; index < chunks; index += 1) {
-      await SecureStore.deleteItemAsync(`${key}__${index}`);
-    }
-    await SecureStore.deleteItemAsync(`${key}__chunks`);
-    await SecureStore.deleteItemAsync(key);
+      await SecureStore.deleteItemAsync(key);
+    });
   },
 };
 

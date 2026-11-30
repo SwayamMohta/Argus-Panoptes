@@ -20,6 +20,7 @@ venv.bak/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+uv.lock
 *.egg-info/
 dist/
 build/
@@ -115,14 +116,35 @@ $RECYCLE.BIN/
 # Temporary & Tooling Caches
 *.tmp
 *.temp
+*.tsbuildinfo
+.eslintcache
 .antigravity/
+.gemini/
+.vercel/
+.supabase/
 
-# Local agent/session artifacts (machine-specific, not part of the deliverable)
+# Local agent/session artifacts & personal notes (machine-specific, not part of the deliverable)
 .claude/
 .mcp.json
 CLAUDE.md
 HANDOVER.md
 SESSION_*.md
+plan.md
+PLAN.md
+*-plan.md
+*_PLAN.md
+how to run.md
+how-to-run.md
+how_to_run.md
+HOW_TO_RUN.md
+notes.md
+NOTES.md
+todo.md
+TODO.md
+scratch.md
+SCRATCH.md
+scratch/
+*.local.md
 
 # Superseded / historical inputs and prose (current sources are ghmc_wards.kml and docs/engineering/)
 wards_hyderabad.geojson

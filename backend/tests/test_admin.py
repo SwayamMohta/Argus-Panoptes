@@ -350,3 +350,183 @@ def test_audit_log_requires_admin(client, users):
 
     assert client.get(AUDIT_LOG, headers=auth(citizen)).status_code == 403
     assert client.get(AUDIT_LOG).status_code == 401
+
+
+def test_admin_users_list_and_dossier(client, users):
+    admin, _ = users("admin")
+    citizen, citizen_id = users("citizen")
+
+    # Citizen rejected
+    assert client.get("/api/v1/admin/users", headers=auth(citizen)).status_code == 403
+
+    # Admin list
+    res = client.get("/api/v1/admin/users", headers=auth(admin))
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total"] >= 2
+    assert any(u["id"] == str(citizen_id) for u in data["items"])
+
+    # Search filter
+    search_res = client.get(f"/api/v1/admin/users?q={citizen_id.hex[:6]}", headers=auth(admin))
+    assert search_res.status_code == 200
+
+    # User dossier
+    dossier = client.get(f"/api/v1/admin/users/{citizen_id}", headers=auth(admin))
+    assert dossier.status_code == 200
+    dossier_data = dossier.json()
+    assert dossier_data["id"] == str(citizen_id)
+    assert "reports_count" in dossier_data
+    assert "comments_count" in dossier_data
+
+
+def test_admin_suspend_user(client, users):
+    admin, admin_id = users("admin")
+    citizen, citizen_id = users("citizen")
+
+    # Self suspension blocked
+    self_res = client.patch(
+        f"/api/v1/admin/users/{admin_id}/suspend",
+        json={"suspended": True},
+        headers=auth(admin),
+    )
+    assert self_res.status_code == 422
+
+    # Suspend citizen
+    sus_res = client.patch(
+        f"/api/v1/admin/users/{citizen_id}/suspend",
+        json={"suspended": True},
+        headers=auth(admin),
+    )
+    assert sus_res.status_code == 200
+
+    # Unsuspend
+    unsus_res = client.patch(
+        f"/api/v1/admin/users/{citizen_id}/suspend",
+        json={"suspended": False},
+        headers=auth(admin),
+    )
+    assert unsus_res.status_code == 200
+
+    audit = client.get(AUDIT_LOG, headers=auth(admin)).json()
+    assert any(item["action"] == "user.suspend" for item in audit["items"])
+
+
+def test_admin_sla_escalations_and_triage(client, users):
+    admin, _ = users("admin")
+    citizen, _ = users("citizen")
+    issue = create_issue(client, citizen)
+
+    esc_res = client.post(
+        "/api/v1/sla-escalations",
+        json={
+            "issueId": issue["id"],
+            "serviceStandardId": "pothole-repair",
+            "note": "Urgent repair needed",
+        },
+        headers=auth(citizen),
+    )
+    assert esc_res.status_code == 201
+    esc_id = esc_res.json()["id"]
+
+    # List escalations as admin
+    list_res = client.get("/api/v1/admin/sla-escalations", headers=auth(admin))
+    assert list_res.status_code == 200
+    escalations = list_res.json()
+    assert any(e["id"] == esc_id for e in escalations["items"])
+
+    # Update status to acknowledged
+    patch_res = client.patch(
+        f"/api/v1/admin/sla-escalations/{esc_id}",
+        json={"status": "acknowledged"},
+        headers=auth(admin),
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["status"] == "acknowledged"
+
+    # Update status to closed
+    close_res = client.patch(
+        f"/api/v1/admin/sla-escalations/{esc_id}",
+        json={"status": "closed"},
+        headers=auth(admin),
+    )
+    assert close_res.status_code == 200
+    assert close_res.json()["status"] == "closed"
+
+
+def test_admin_stats(client, users):
+    admin, _ = users("admin")
+    citizen, _ = users("citizen")
+
+    assert client.get("/api/v1/admin/stats", headers=auth(citizen)).status_code == 403
+
+    res = client.get("/api/v1/admin/stats", headers=auth(admin))
+    assert res.status_code == 200
+    data = res.json()
+    assert "total_reports" in data
+    assert "total_open" in data
+    assert "urgent_count" in data
+    assert "breakdown_by_status" in data
+    assert "top_wards" in data
+    assert "total_users" in data
+
+
+def test_admin_worklist_and_audit_filters(client, users, area_factory):
+    admin, _ = users("admin")
+    citizen, _ = users("citizen")
+    ward = area_factory(name="93-BANJARA HILLS")
+
+    inside = create_issue(
+        client,
+        citizen,
+        title="Broken streetlight on Road 12",
+        isUrgentHazard=True,
+        coordinates={"lat": 17.40, "lon": 78.40},
+    )
+    outside = create_issue(
+        client,
+        citizen,
+        title="Out-of-bounds drainage leak",
+        coordinates={"lat": 17.55, "lon": 78.55},
+    )
+
+    urgent_res = client.get(ADMIN_REPORTS, params={"urgent": "true"}, headers=auth(admin))
+    assert urgent_res.status_code == 200
+    urgent_ids = {item["id"] for item in urgent_res.json()["items"]}
+    assert inside["id"] in urgent_ids
+    assert outside["id"] not in urgent_ids
+
+    ward_res = client.get(
+        ADMIN_REPORTS,
+        params={"areaId": ward["id"], "openOnly": "true", "q": "streetlight"},
+        headers=auth(admin),
+    )
+    assert ward_res.status_code == 200
+    assert [item["id"] for item in ward_res.json()["items"]] == [inside["id"]]
+
+    unassigned_res = client.get(
+        ADMIN_REPORTS, params={"assignmentStatus": "unassigned"}, headers=auth(admin)
+    )
+    assert unassigned_res.status_code == 200
+    assert outside["id"] in {item["id"] for item in unassigned_res.json()["items"]}
+
+    esc_res = client.post(
+        "/api/v1/sla-escalations",
+        json={
+            "issueId": inside["id"],
+            "serviceStandardId": "pothole-repair",
+            "note": "Needs ward inspection",
+        },
+        headers=auth(citizen),
+    )
+    assert esc_res.status_code == 201
+    esc_list = client.get(
+        "/api/v1/admin/sla-escalations",
+        params={"areaId": ward["id"], "q": "inspection"},
+        headers=auth(admin),
+    )
+    assert esc_list.status_code == 200
+    assert esc_list.json()["items"][0]["areaName"] == "93-BANJARA HILLS"
+
+    audit_no_reads = client.get(AUDIT_LOG, params={"excludeReads": "true"}, headers=auth(admin))
+    assert audit_no_reads.status_code == 200
+    assert all(item["action"] != "moderation.view" for item in audit_no_reads.json()["items"])

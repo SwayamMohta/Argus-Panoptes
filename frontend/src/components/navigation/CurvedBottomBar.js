@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View, TouchableOpacity, Animated } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import { TABS } from '../../constants/tabs';
@@ -20,9 +20,12 @@ export const CurvedBottomBar = ({
   circleScale,
   currentNotchCx,
   getTabCx,
+  tabs = TABS,
+  badges = {},
+  bottomOffset = 24,
 }) => {
-  const activeIndex = TABS.findIndex((t) => t.id === activeTab);
-  const currentTabObj = TABS[activeIndex >= 0 ? activeIndex : 0];
+  const activeIndex = tabs.findIndex((t) => t.id === activeTab);
+  const currentTabObj = tabs[activeIndex >= 0 ? activeIndex : 0];
 
   const getPath = (cx) => {
     const leftStart = cx - CRATER_HALF_WIDTH;
@@ -45,7 +48,7 @@ export const CurvedBottomBar = ({
   };
 
   return (
-    <View style={styles.bottomNavWrapper}>
+    <View style={[styles.bottomNavWrapper, { bottom: bottomOffset }]}>
       <View style={[styles.navContainer, { width: barWidth, height: BAR_HEIGHT }]}>
         {/* SVG Background with Concentric Crater Cutout */}
         <Svg width={barWidth} height={BAR_HEIGHT} style={styles.svgBackground}>
@@ -67,9 +70,10 @@ export const CurvedBottomBar = ({
 
         {/* Inactive Tabs Row */}
         <View style={styles.tabsRow}>
-          {TABS.map((tab, idx) => {
+          {tabs.map((tab, idx) => {
             const isSelected = activeTab === tab.id;
             const cx = getTabCx(idx);
+            const badge = badges[tab.id];
             return (
               <TouchableOpacity
                 key={tab.id}
@@ -84,7 +88,14 @@ export const CurvedBottomBar = ({
                 activeOpacity={0.7}
               >
                 {!isSelected ? (
-                  <Ionicons name={tab.icon} size={24} color={COLORS.subtext} />
+                  <View>
+                    <Ionicons name={tab.icon} size={24} color={COLORS.subtext} />
+                    {badge > 0 && (
+                      <View style={styles.tabBadge}>
+                        <Text style={styles.tabBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+                      </View>
+                    )}
+                  </View>
                 ) : (
                   <View style={styles.emptyPlaceholder} />
                 )}
@@ -188,5 +199,22 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 6,
     elevation: 8,
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -8,
+    backgroundColor: COLORS.charcoal,
+    borderRadius: 8,
+    minWidth: 16,
+    height: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  tabBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: COLORS.white,
   },
 });

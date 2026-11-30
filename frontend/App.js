@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   StyleSheet,
   View,
@@ -7,7 +7,11 @@ import {
   Dimensions,
   Animated,
   ActivityIndicator,
+  TouchableOpacity,
+  Text,
+  Platform,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from './src/constants/colors';
 import { TABS } from './src/constants/tabs';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -19,6 +23,7 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { CategoriesScreen } from './src/screens/CategoriesScreen';
 import { GeoMapScreen } from './src/screens/GeoMapScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { AdminDashboardScreen } from './src/screens/admin/AdminDashboardScreen';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const BAR_WIDTH = Math.min(SCREEN_WIDTH - 24, 420);
@@ -29,7 +34,7 @@ const TAB_SPACING = (BAR_WIDTH - 2 * EDGE_PAD) / (TABS.length - 1);
 const getTabCx = (index) => EDGE_PAD + index * TAB_SPACING;
 
 function MainApp() {
-  const { initializing } = useAuth();
+  const { initializing, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState('home');
   const [mapTarget, setMapTarget] = useState(null);
 
@@ -111,6 +116,15 @@ function MainApp() {
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={COLORS.brandGreen} />
         </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (isAdmin) {
+    return (
+      <SafeAreaView style={styles.rootContainer}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <AdminDashboardScreen />
       </SafeAreaView>
     );
   }

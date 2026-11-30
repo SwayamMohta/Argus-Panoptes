@@ -31,7 +31,8 @@
         {
           "locationWhenInUsePermission": "Allow Argus Panoptes to use your location to map civic reports to GHMC wards."
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }
